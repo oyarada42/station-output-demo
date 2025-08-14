@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Station Output (Demo)</title>
+<style>
+  :root { --pad:14px; --radius:14px; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Arial, sans-serif; margin:10px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .btn { padding: 12px 18px; border:0; border-radius: var(--radius); cursor:pointer; font-size: 16px; }
+  .btn-primary { background:#2563eb; color:#fff; }
+  .btn-ghost { background:#eee; }
+  .card { border:1px solid #e5e7eb; border-radius: var(--radius); padding: var(--pad); margin: 10px 0; }
+  .center { text-align:center; }
+  h1,h2,h3 { margin: 6px 0; }
+  table { width:100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border:1px solid #e5e7eb; padding:8px; text-align:left; }
+  select { font-size: 16px; padding: 10px; width:100%; box-sizing:border-box; border-radius: 10px; border:1px solid #ccc; }
+  .big { font-size: clamp(22px, 4.2vw, 34px); padding: clamp(12px, 2.2vw, 18px) clamp(16px, 3.2vw, 28px); }
+  .muted { color:#555; }
+  .pill { display:inline-block; padding:4px 10px; border-radius:999px; background:#eef2ff; }
+  .ok { color:#2e7d32; font-weight:600; min-height:1.2em; }
+  /* Compact bar (dockable sidebar footer style) */
+  .compact { position:fixed; inset:auto 8px 8px 8px; background:#fff; border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,.06); padding:8px; display:flex; gap:8px; align-items:center; justify-content:space-between; z-index:9999; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row">
+    <button id="homeBtn" class="btn btn-ghost">Home</button>
+    <button id="dashBtn" class="btn btn-ghost">Dashboard</button>
+    <button id="csvBtn"  class="btn btn-ghost">Export CSV</button>
+    <button id="resetBtn" class="btn btn-ghost" title="Clears demo data on this device only">Reset Demo</button>
+    <button id="compactToggle" class="btn btn-ghost" title="Toggle compact bar">Compact Mode</button>
+  </div>
+
+  <div id="homeView">
+    <div id="setupCard" class="card">
+      <h2>Start Counting</h2>
+      <label><b>Select Station</b></label><br>
+      <select id="stationSelect">
+        <option value="" selected disabled>Select station</option>
+      </select><br><br>
+
+      <label><b>Select Role</b></label><br>
+      <select id="roleSelect">
+        <option value="" selected disabled>Select role</option>
+        <option>Verifier 1</option>
+        <option>Verifier 2</option>
+        <option>Shipper</option>
+      </select><br><br>
+
+      <button id="continueBtn" class="btn btn-primary">Continue</button>
+      <p class="muted">Selections are remembered on this device for 12 hours (demo).</p>
+      <p class="muted">Hotkeys: <b>Space</b>, <b>Enter</b>, or <b>Num +</b> add +1 when this page is active.</p>
+    </div>
+
+    <div id="tapCard" class="card center hidden">
+      <h1>Daily Station Output (Demo)</h1>
+      <p><span class="pill" id="pillStation"></span> · <span class="pill" id="pillRole"></span></p>
+      <form id="tapForm">
+        <button class="btn btn-primary big" type="submit">+1 ORDER</button>
+      </form>
+      <p id="msg" class="ok"></p>
+      <div>
+        <p><b>This hour:</b> <span id="hourCount">0</span></p>
+        <p class="muted">America/Chicago time: <span id="nowLocal"></span></p>
+      </div>
+    </div>
+
+    <div id="todayCard" class="card hidden">
+      <h3>Today by hour — <span id="titleStation"></span> (<span id="titleRole"></span>)</h3>
+      <table id="todayTable">
+        <tr><th>Hour</th><th>Count</th></tr>
+      </table>
+    </div>
+
+    <p class="muted center hidden" id="switchLink">
+      Change station/role? <a href="#" id="switchBtn">Switch</a>
+    </p>
+  </div>
+
+  <div id="dashView" class="hidden">
+    <div class="card">
+      <h2>Team Dashboard (Last 24h) — Demo (this device only)</h2>
+      <table id="totalsTable">
+        <tr><th>Station</th><th>Role</th><th>Count</th></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3>By Hour / Station / Role</h3>
+      <table id="byHourTable">
+        <tr><th>Hour</th><th>Station</th><th>Role</th><th>Count</th></tr>
+      </table>
+      <p class="muted">Times in America/Chicago.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Compact bar (dock on the side while other apps are open) -->
+<div id="compactBar" class="compact hidden" role="region" aria-label="Compact counter">
+  <div><b id="cStation">—</b> · <span id="cRole">—</span></div>
+  <div><b>This hour:</b> <span id="cHour">0</span></div>
+  <div class="row" style="margin:0;">
+    <button id="cPlus" class="btn btn-primary">+1</button>
+    <button id="cExit" class="btn btn-ghost" title="Exit compact">✕</button>
+  </div>
+</div>
+
+<script>
+/* ---------- Config ---------- */
+const STATIONS = ["BTEn-1","BTEn-2","BTEn-3","BTEn-4","BTEn-5","BTEn-6","BTEn-7","BTEn-8","BTEn-9","BTEn-10","BTEn-11","BTEn-12"];
+const TZ = "America/Chicago";
+const HOLD_HOURS = 12;           // remember selection window
+const TAP_DEBOUNCE_MS = 250;     // ignore super-fast double taps
+
+/* ---------- TZ helpers ---------- */
+function toChicagoDate(d){ const s=d.toLocaleString('en-US',{timeZone:TZ}); return new Date(s); }
+function hourLabelChicago(d){ const x=toChicagoDate(d); x.setMinutes(0,0,0);
+  return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')} ${String(x.getHours()).padStart(2,'0')}:00`; }
+function todayStartChicago(){ const x=toChicagoDate(new Date()); x.setHours(0,0,0,0); return x; }
+
+/* ---------- Storage (demo: local) ---------- */
+const K_TAPS="station_output_taps_v1";
+const K_SEL="station_output_selection_v1";
+function taps(){ try{return JSON.parse(localStorage.getItem(K_TAPS))||[];}catch{return[];} }
+function saveTaps(a){ localStorage.setItem(K_TAPS, JSON.stringify(a)); }
+function sel(){ try{return JSON.parse(localStorage.getItem(K_SEL));}catch{return null;} }
+function saveSel(st,rl){ localStorage.setItem(K_SEL, JSON.stringify({station:st,role:rl,expires:Date.now()+HOLD_HOURS*3600*1000})); }
+function clearSel(){ localStorage.removeItem(K_SEL); }
+
+/* ---------- Elements ---------- */
+const E = id=>document.getElementById(id);
+const stationSelect=E('stationSelect'), roleSelect=E('roleSelect');
+const continueBtn=E('continueBtn'), tapForm=E('tapForm');
+const hourCount=E('hourCount'), msg=E('msg'), nowLocal=E('nowLocal');
+const todayTable=E('todayTable'), titleStation=E('titleStation'), titleRole=E('titleRole');
+const pillStation=E('pillStation'), pillRole=E('pillRole');
+const homeView=E('homeView'), dashView=E('dashView');
+const setupCard=E('setupCard'), tapCard=E('tapCard'), todayCard=E('todayCard'), switchLink=E('switchLink');
+const compactBar=E('compactBar'), cStation=E('cStation'), cRole=E('cRole'), cHour=E('cHour');
+
+/* Populate stations */
+for(const s of STATIONS){ const o=document.createElement('option'); o.value=s; o.textContent=s; stationSelect.appendChild(o); }
+
+/* ---------- Rendering ---------- */
+function renderAll(){
+  nowLocal.textContent=new Date().toLocaleString('en-US',{timeZone:TZ});
+  const s=sel();
+  if(!s || Date.now()>s.expires){
+    setupCard.classList.remove('hidden'); tapCard.classList.add('hidden'); todayCard.classList.add('hidden'); switchLink.classList.add('hidden');
+    compactBar.classList.add('hidden');
+    stationSelect.value=''; roleSelect.value='';
+    return;
+  }
+  setupCard.classList.add('hidden'); tapCard.classList.remove('hidden'); todayCard.classList.remove('hidden'); switchLink.classList.remove('hidden');
+  pillStation.textContent = titleStation.textContent = cStation.textContent = s.station;
+  pillRole.textContent    = titleRole.textContent    = cRole.textContent    = s.role;
+
+  const all=taps(), now=new Date(), hourLbl=hourLabelChicago(now), todayStart=todayStartChicago();
+  let thisHour=0; const buckets={};
+  for(const t of all){
+    if(t.station!==s.station || t.role!==s.role) continue;
+    const d=new Date(t.ts);
+    if(hourLabelChicago(d)===hourLbl) thisHour++;
+    const dLoc=toChicagoDate(d);
+    if(dLoc>=todayStart){
+      const lbl=hourLabelChicago(d);
+      buckets[lbl]=(buckets[lbl]||0)+1;
+    }
+  }
+  hourCount.textContent=thisHour; cHour.textContent=thisHour;
+
+  todayTable.innerHTML='<tr><th>Hour</th><th>Count</th></tr>';
+  Object.keys(buckets).sort().forEach(lbl=>{
+    const tr=document.createElement('tr'); tr.innerHTML=`<td>${lbl}</td><td>${buckets[lbl]}</td>`; todayTable.appendChild(tr);
+  });
+}
+function renderDashboard(){
+  const all=taps(), cutoff=Date.now()-24*3600*1000, totals={}, perHour={};
+  for(const t of all){ if(t.ts<cutoff) continue; const d=new Date(t.ts), h=hourLabelChicago(d);
+    const k1=`${t.station}|${t.role}`, k2=`${h}|${t.station}|${t.role}`;
+    totals[k1]=(totals[k1]||0)+1; perHour[k2]=(perHour[k2]||0)+1; }
+  const totalsTable=E('totalsTable'); totalsTable.innerHTML='<tr><th>Station</th><th>Role</th><th>Count</th></tr>';
+  Object.keys(totals).sort().forEach(k=>{ const [st,rl]=k.split('|'); const tr=document.createElement('tr'); tr.innerHTML=`<td><b>${st}</b></td><td>${rl}</td><td>${totals[k]}</td>`; totalsTable.appendChild(tr); });
+  const byHourTable=E('byHourTable'); byHourTable.innerHTML='<tr><th>Hour</th><th>Station</th><th>Role</th><th>Count</th></tr>';
+  Object.keys(perHour).sort().forEach(k=>{ const [h,st,rl]=k.split('|'); const tr=document.createElement('tr'); tr.innerHTML=`<td>${h}</td><td>${st}</td><td>${rl}</td><td>${perHour[k]}</td>`; byHourTable.appendChild(tr); });
+}
+
+/* ---------- Actions ---------- */
+continueBtn.onclick=()=>{ const st=stationSelect.value, rl=roleSelect.value; if(!st||!rl) return alert('Please select station and role.'); saveSel(st,rl); renderAll(); };
+E('switchBtn').onclick=e=>{ e.preventDefault(); clearSel(); renderAll(); };
+let lastTap=0;
+function addTap(){
+  const s=sel(); if(!s) return alert('Select station and role first.');
+  const now=Date.now(); if(now-lastTap<TAP_DEBOUNCE_MS) return; lastTap=now;
+  const a=taps(); a.push({ts:now, station:s.station, role:s.role}); saveTaps(a);
+  msg.textContent='Logged!'; renderAll(); setTimeout(()=>msg.textContent='',700);
+}
+tapForm.addEventListener('submit', e=>{ e.preventDefault(); addTap(); });
+
+/* Hotkeys: Space, Enter, Numpad+ (only when page is active) */
+document.addEventListener('keydown', (e)=>{
+  const keys = [' ', 'Enter']; // Space is ' '
+  if(keys.includes(e.key) || e.code==='NumpadAdd'){ e.preventDefault(); addTap(); }
+});
+
+/* Compact mode (dockable bar) */
+E('compactToggle').onclick=()=>{ compactBar.classList.toggle('hidden'); renderAll(); };
+E('cExit').onclick=()=> compactBar.classList.add('hidden');
+E('cPlus').onclick=addTap;
+
+/* Nav buttons */
+E('homeBtn').onclick=()=>{ homeView.classList.remove('hidden'); dashView.classList.add('hidden'); renderAll(); };
+E('dashBtn').onclick=()=>{ homeView.classList.add('hidden'); dashView.classList.remove('hidden'); renderDashboard(); };
+
+/* CSV export and reset */
+E('csvBtn').onclick=()=>{ const a=taps(); let csv="timestamp_local,timestamp_ms,station,role\n";
+  for(const t of a){ const local=new Date(t.ts).toLocaleString('en-US',{timeZone:TZ}); csv+=`"${local}",${t.ts},"${t.station}","${t.role}"\n`; }
+  const blob=new Blob([csv],{type:"text/csv"}), url=URL.createObjectURL(blob); const link=document.createElement('a'); link.href=url; link.download="demo_station_output.csv"; link.click(); URL.revokeObjectURL(url);
+};
+E('resetBtn').onclick=()=>{ if(confirm('Reset demo data on this device?')){ localStorage.removeItem(K_TAPS); renderAll(); renderDashboard(); } };
+
+/* Init */
+renderAll();
+</script>
+</body>
+</html>
